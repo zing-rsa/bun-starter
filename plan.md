@@ -349,3 +349,7 @@ COPY --from=builder /app/apps/web/dist /usr/share/nginx/html
 3. **Versioning**: Versioning is scoped to routes only. All routes live under `src/routes/v1/`. Adding v2 means a new `src/routes/v2/` directory mounted at `/api/v2`. Services and repositories are version-agnostic.
 4. **Shared types**: `@repo/types` contains only plain TS interfaces — no runtime deps, no Drizzle, no Hono.
 5. **Single source of truth for DB**: All queries go through repositories. Services contain no SQL.
+
+## Key rules: 
+1. The projects should run out the box
+2. Each project should be independently "debugable"
