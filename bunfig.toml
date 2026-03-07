@@ -1,0 +1,3 @@
+[install]
+# Use frozen lockfile in CI
+# frozen = true

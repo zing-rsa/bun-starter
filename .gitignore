@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.env
+*.local
+
+# Bun
+bun.lockb
+
+# Drizzle
+drizzle/
+
+# Docker
+.dockerignore
+
+# OS
+.DS_Store
+Thumbs.db
