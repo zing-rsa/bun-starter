@@ -12,26 +12,31 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
+    volumes:
+      - db_data:/var/lib/postgresql/data
 
-  api:
+  core-api:
     build:
       context: .
-      dockerfile: apps/api/Dockerfile
+      dockerfile: apps/core-api/Dockerfile
     environment:
       DATABASE_URL: postgres://app:app@db:5432/app
       PORT: 3000
-      NODE_ENV: development
+      NODE_ENV: production
     ports:
       - "3000:3000"
     depends_on:
       db:
         condition: service_healthy
 
-  web:
+  core-web:
     build:
       context: .
-      dockerfile: apps/web/Dockerfile
+      dockerfile: apps/core-web/Dockerfile
     ports:
       - "5173:80"
     depends_on:
-      - api
+      - core-api
+
+volumes:
+  db_data:

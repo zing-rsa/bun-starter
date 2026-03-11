@@ -1,4 +1,4 @@
-// Request/response models — no DB concerns, no Drizzle, no Hono
+// Request/response models — no DB or framework concerns
 
 export interface UserResponse {
   id: string

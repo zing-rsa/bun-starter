@@ -17,7 +17,7 @@
 # Architecture Patterns
 
 - Bun workspaces — apps/* for runnable services, packages/* for shared code.
-- Shared types — @repo/types exports Zod schemas and inferred TS types. Both apps depend on it; types never drift.
+- Shared types — @bun-starter/types exports Zod schemas and inferred TS types. Both apps depend on it; types never drift.
 - Hono RPC contract — Backend exports AppType. Frontend imports it as a type-only import and feeds it to hc<AppType>() for end-to-end type-safe fetching — no codegen required.
 - Versioned API — Routes are mounted under /v1/. Adding /v2/ later requires no structural change.
 - Drizzle schema as source of truth — Column types are inferred; no separate type definitions for DB rows.
@@ -47,7 +47,7 @@
 │           └── index.ts          # exports all shared types
 │
 ├── apps/
-│   ├── api/
+│   ├── core-api/
 │   │   ├── package.json
 │   │   ├── Dockerfile
 │   │   ├── src/
@@ -60,7 +60,7 @@
 │   │   │   ├── routes/
 │   │   │   │   └── v1/
 │   │   │   │       ├── index.ts         # mounts v1 routes
-│   │   │   │       └── users.routes.ts  # Hono router, request parsing, response shaping
+│   │   │   │       └── users.route.ts   # Hono router, request parsing, response shaping
 │   │   │   ├── services/
 │   │   │   │   └── users.service.ts     # business logic, operates on domain models
 │   │   │   └── repositories/
@@ -69,7 +69,7 @@
 │   │   │       └── error.ts      # global error handler
 │   │   └── drizzle.config.ts
 │   │
-│   └── web/
+│   └── core-web/
 │       ├── package.json
 │       ├── Dockerfile
 │       ├── index.html
@@ -87,11 +87,11 @@
 **`/package.json`**
 ```json
 {
-  "name": "monorepo",
+  "name": "bun-starter",
   "private": true,
   "workspaces": ["apps/*", "packages/*"],
   "scripts": {
-    "dev": "docker compose up -d db && bun run --filter '*' dev",
+    "dev": "docker compose up -d db && bun run --env-file .env --filter '*/api' db:migrate && bun run --env-file .env --filter '*' dev",
     "build": "bun run --filter '*' build"
   }
 }
@@ -100,9 +100,10 @@
 **`packages/types/package.json`**
 ```json
 {
-  "name": "@repo/types",
+  "name": "@bun-starter/types",
   "module": "src/index.ts",
   "exports": { ".": "./src/index.ts" }
+  // ...
 }
 ```
 
@@ -128,7 +129,24 @@ export interface CreateUserRequest {
 
 ---
 
-## Backend (`apps/api`)
+## Backend (`apps/core-api`)
+
+
+### Package (`package.json`)
+```json
+{
+  "name": "@bun-starter/api",
+  "private": true,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  // ...
+  "devDependencies": {
+    "@types/bun": "latest"
+    // ...
+  }
+}
+```
 
 ### Entry point (`src/index.ts`)
 
@@ -139,21 +157,25 @@ import v1 from './routes/v1'
 
 // ...
 
-const app = new Hono()
-app.use('*', errorMiddleware)
-app.route('/api/v1', v1)
+const routes = app
+  .get('/api/health', (c) => c.json({ status: 'ok' }))
+  .route('/api/v1', v1)
 
-export default { port: 3000, fetch: app.fetch }
+export type AppType = typeof routes
+
+export default {
+  port: env.PORT,
+  fetch: app.fetch,
+}
 ```
 
 ### Version router (`src/routes/v1/index.ts`)
 
 ```ts
 import { Hono } from 'hono'
-import usersRouter from './users.routes'
+import usersRouter from './users.route'
 
-const v1 = new Hono()
-v1.route('/users', usersRouter)
+const v1 = new Hono().route('/users', usersRouter)
 
 export default v1
 ```
@@ -181,7 +203,7 @@ export async function insert(data: { name: string; email: string }) {
 Contains business logic. Maps domain models to response types.
 
 ```ts
-import type { UserResponse, CreateUserRequest } from '@repo/types'
+import type { UserResponse, CreateUserRequest } from '@bun-starter/types'
 import * as repo from '../repositories/users.repository'
 
 export async function list(): Promise<UserResponse[]> {
@@ -195,7 +217,7 @@ export async function create(data: CreateUserRequest): Promise<UserResponse> {
 }
 ```
 
-### Routes (`src/routes/v1/users.routes.ts`)
+### Routes (`src/routes/v1/users.route.ts`)
 
 Handles HTTP concerns only: parsing, validation, response shaping.
 
@@ -250,21 +272,22 @@ export const db = drizzle(pool)
 
 ---
 
-## Frontend (`apps/web`)
+## Frontend (`apps/core-web`)
 
-Minimal Vite + React app. Consumes `@repo/types` for typed fetch calls.
+Minimal Vite + React app. Consumes `@bun-starter/types` an `@bun-starter/api` for typed fetch calls.
 
 **`src/pages/UsersPage.tsx`**
 ```tsx
 import { useEffect, useState } from 'react'
-import type { UserResponse } from '@repo/types'
+import type { UserResponse } from '@bun-starter/types'
+// ...
+
+const client = hc<AppType> //...
 
 export default function UsersPage() {
   const [users, setUsers] = useState<UserResponse[]>([])
 
-  useEffect(() => {
-    fetch('/api/v1/users').then(r => r.json()).then(setUsers)
-  }, [])
+  // ...
 
   return (
     <ul>
@@ -297,8 +320,8 @@ services:
     ports:
       - "5432:5432"
 
-  api:
-    build: ./apps/api
+  core-api:
+    build: ./apps/core-api
     environment:
       DATABASE_URL: postgres://app:app@db:5432/app
     ports:
@@ -306,38 +329,12 @@ services:
     depends_on:
       - db
 
-  web:
-    build: ./apps/web
+  core-web:
+    build: ./apps/core-web
     ports:
       - "5173:80"
     depends_on:
-      - api
-```
-
-**`apps/api/Dockerfile`**
-```dockerfile
-FROM oven/bun:1 AS base
-WORKDIR /app
-COPY package.json bunfig.toml ./
-COPY packages/ packages/
-COPY apps/api/ apps/api/
-RUN bun install --frozen-lockfile
-RUN bun run --filter api build
-CMD ["bun", "run", "apps/api/src/index.ts"]
-```
-
-**`apps/web/Dockerfile`**
-```dockerfile
-FROM oven/bun:1 AS builder
-WORKDIR /app
-COPY package.json bunfig.toml ./
-COPY packages/ packages/
-COPY apps/web/ apps/web/
-RUN bun install --frozen-lockfile
-RUN bun run --filter web build
-
-FROM nginx:alpine
-COPY --from=builder /app/apps/web/dist /usr/share/nginx/html
+      - core-api
 ```
 
 ---
@@ -345,9 +342,9 @@ COPY --from=builder /app/apps/web/dist /usr/share/nginx/html
 ## Key Architectural Rules
 
 1. **Layer boundaries**: Routes call Services, Services call Repositories. No layer skips.
-2. **Model separation**: Drizzle schema types (domain) never leave the service layer. Only `@repo/types` shapes cross the API boundary.
+2. **Model separation**: Drizzle schema types (domain) never leave the service layer. Only `@bun-starter/types` shapes cross the API boundary.
 3. **Versioning**: Versioning is scoped to routes only. All routes live under `src/routes/v1/`. Adding v2 means a new `src/routes/v2/` directory mounted at `/api/v2`. Services and repositories are version-agnostic.
-4. **Shared types**: `@repo/types` contains only plain TS interfaces — no runtime deps, no Drizzle, no Hono.
+4. **Shared types**: `@bun-starter/types` contains only plain TS interfaces — no runtime deps, no Drizzle, no Hono.
 5. **Single source of truth for DB**: All queries go through repositories. Services contain no SQL.
 
 ## Key rules: 

@@ -1,13 +1,17 @@
 {
-  "name": "monorepo",
+  "name": "bun-starter",
   "private": true,
   "workspaces": ["apps/*", "packages/*"],
   "scripts": {
-    "dev": "docker compose up -d db && bun run --filter '*' dev",
-    "build": "bun run --filter '*' build",
-    "format": "prettier --write \"**/*.{ts,tsx,json}\""
+    "dev": "docker compose up -d db && bun run --filter '@bun-starter/api' db:migrate && bun run --filter '*' dev",
+    "generate": "bun run --filter '@bun-starter/api' db:generate",
+    "build": "bun run --filter '*' build"
+  },
+  "dependencies": {
+    "hono": "^4.7.7",
+    "@hono/zod-validator": "^0.4.3"
   },
   "devDependencies": {
-    "prettier": "^3.0.0"
+    "@types/bun": "latest"
   }
 }
